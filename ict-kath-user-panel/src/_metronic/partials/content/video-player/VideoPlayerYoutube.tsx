@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react'
+import React, {useEffect, useRef, useState} from 'react'
 import {SECURE_YT_PLAYER_URL} from '../../../../config'
 import {createYoutubePlaybackSession} from './youtubePlaybackApi'
 
@@ -12,21 +12,33 @@ type Props = {
 /**
  * Final student integration:
  * 1) Mint ICT playback token (Bearer auth)
- * 2) Iframe isolated Vercel player with ?token=
+ * 2) Iframe isolated player with ?token=
  * YouTube id never enters the student SPA.
+ *
+ * Session is cached per video/chapter so React StrictMode remounts reuse the
+ * same iframe URL instead of minting again and racing the one-time embed.
  */
 const VideoPlayerYoutube: React.FC<Props> = ({videoId, chapterVideoId}) => {
   const [iframeSrc, setIframeSrc] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const sessionCacheRef = useRef<{key: string; src: string} | null>(null)
 
   useEffect(() => {
     let cancelled = false
+    const cacheKey = `${videoId}:${chapterVideoId ?? 'main'}`
 
     async function boot() {
-      setLoading(true)
       setError(null)
-      setIframeSrc(null)
+
+      const cached = sessionCacheRef.current
+      if (cached?.key === cacheKey && cached.src) {
+        setIframeSrc(cached.src)
+        setLoading(false)
+        return
+      }
+
+      setLoading(true)
       try {
         if (!SECURE_YT_PLAYER_URL) {
           throw new Error('SECURE_YT_PLAYER_URL is not configured')
@@ -38,10 +50,13 @@ const VideoPlayerYoutube: React.FC<Props> = ({videoId, chapterVideoId}) => {
         }
         const url = new URL(SECURE_YT_PLAYER_URL)
         url.searchParams.set('token', session.playbackToken)
-        setIframeSrc(url.toString())
+        const src = url.toString()
+        sessionCacheRef.current = {key: cacheKey, src}
+        setIframeSrc(src)
         setLoading(false)
       } catch (e: any) {
         if (cancelled) return
+        sessionCacheRef.current = null
         const msg =
           e?.response?.data?.message ||
           (e instanceof Error ? e.message : 'Failed to start secured playback')
