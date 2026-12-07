@@ -10,6 +10,10 @@ interface TimeLeft {
   seconds: number;
 }
 
+/** 2027 A/L exam — Monday, 2nd August 2027 */
+const DEFAULT_EXAM_TITLE = "2027 A/L Exam";
+const DEFAULT_EXAM_DATE = "2027-08-02 09:00:00";
+
 const CountdownTimer: React.FC = () => {
   const { auth, currentUser } = useAuth();
   const [timeLeft, setTimeLeft] = useState<TimeLeft>({
@@ -23,29 +27,28 @@ const CountdownTimer: React.FC = () => {
   const [fadeOut, setFadeOut] = useState(false);
   const [subject, setSubject] = useState("");
 
-  // Check if countdown has already expired
-  const isCountdownExpired = () => {
-    const expiredKey = `countdown_expired_${targetDate}`;
-    return localStorage.getItem(expiredKey) === 'true';
-  };
-
   // ✅ Fetch target date
   useEffect(() => {
   const fetchSettings = async () => {
     try {
+      if (!auth?.id) {
+        setVisible(false);
+        return;
+      }
+
       const usersThisYearList = await axios.get(`${API_BASE_URL}api/enrollment/year/all`);
       const finalUsers = usersThisYearList.data.data;
 
-      const findAvailableUser = await finalUsers.find((user:any) => user.id === auth.id);
-      // If the logged-in user is NOT in the 2025 users list, do not show the countdown
+      const findAvailableUser = finalUsers.find((user: any) => user.id === auth.id);
+      // Only show for students enrolled in the current exam-year A/L classes
       if (!findAvailableUser) {
         setVisible(false);
         return;
       }
-      const response = await axios.get(`${API_BASE_URL}api/content/52`);
-      const classString = response.data.data.text_en;
-      const dateString = response.data.data.text_sn;
-      const dateValue = new Date(dateString).getTime();
+
+      // Hardcoded 2027 A/L exam date — no CMS/DB update required
+      const classString = DEFAULT_EXAM_TITLE;
+      const dateValue = new Date(DEFAULT_EXAM_DATE).getTime();
 
       setTargetDate(dateValue);
       setSubject(classString);
@@ -74,7 +77,7 @@ const CountdownTimer: React.FC = () => {
   };
 
   fetchSettings();
-}, []);
+}, [auth?.id]);
 
 
   // ✅ Countdown logic
