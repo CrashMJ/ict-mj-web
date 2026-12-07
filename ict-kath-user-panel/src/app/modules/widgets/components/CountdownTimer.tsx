@@ -1,6 +1,4 @@
 import React, { useEffect, useState } from "react";
-import axios from "axios";
-import { API_BASE_URL } from "../../../../config";
 import { useAuth } from "../../auth/core/Auth";
 
 interface TimeLeft {
@@ -27,57 +25,41 @@ const CountdownTimer: React.FC = () => {
   const [fadeOut, setFadeOut] = useState(false);
   const [subject, setSubject] = useState("");
 
-  // ✅ Fetch target date
+  // ✅ Set target date for logged-in A/L students
   useEffect(() => {
-  const fetchSettings = async () => {
-    try {
-      if (!auth?.id) {
-        setVisible(false);
-        return;
-      }
-
-      const usersThisYearList = await axios.get(`${API_BASE_URL}api/enrollment/year/all`);
-      const finalUsers = usersThisYearList.data.data;
-
-      const findAvailableUser = finalUsers.find((user: any) => user.id === auth.id);
-      // Only show for students enrolled in the current exam-year A/L classes
-      if (!findAvailableUser) {
-        setVisible(false);
-        return;
-      }
-
-      // Hardcoded 2027 A/L exam date — no CMS/DB update required
-      const classString = DEFAULT_EXAM_TITLE;
-      const dateValue = new Date(DEFAULT_EXAM_DATE).getTime();
-
-      setTargetDate(dateValue);
-      setSubject(classString);
-
-      // Unique key for this countdown date
-      const expiredKey = `countdown_expired_${dateValue}`;
-
-      // ✅ Check if this date is *different* from previous one
-      const storedDate = localStorage.getItem("last_countdown_date");
-      if (storedDate !== String(dateValue)) {
-        // New countdown date found → reset visibility
-        localStorage.removeItem(`countdown_expired_${storedDate}`);
-        localStorage.setItem("last_countdown_date", String(dateValue));
-        localStorage.removeItem(expiredKey);
-        setVisible(true);
-        setFadeOut(false);
-      } else {
-        // Same countdown → check if expired
-        if (localStorage.getItem(expiredKey) === "true") {
-          setVisible(false);
-        }
-      }
-    } catch (error) {
-      console.error("Error fetching exam date:", error);
+    if (!auth || !currentUser) {
+      setVisible(false);
+      return;
     }
-  };
 
-  fetchSettings();
-}, [auth?.id]);
+    // Show for A/L students (do not depend on enrollment/year API —
+    // prod still filters by calendar year until backend is deployed)
+    const classGrade = auth.class_grade || (currentUser as any).class_grade;
+    if (classGrade && classGrade !== "al") {
+      setVisible(false);
+      return;
+    }
+
+    const classString = DEFAULT_EXAM_TITLE;
+    const dateValue = new Date(DEFAULT_EXAM_DATE).getTime();
+
+    setTargetDate(dateValue);
+    setSubject(classString);
+
+    const expiredKey = `countdown_expired_${dateValue}`;
+    const storedDate = localStorage.getItem("last_countdown_date");
+    if (storedDate !== String(dateValue)) {
+      localStorage.removeItem(`countdown_expired_${storedDate}`);
+      localStorage.setItem("last_countdown_date", String(dateValue));
+      localStorage.removeItem(expiredKey);
+      setVisible(true);
+      setFadeOut(false);
+    } else if (localStorage.getItem(expiredKey) === "true") {
+      setVisible(false);
+    } else {
+      setVisible(true);
+    }
+  }, [auth, currentUser]);
 
 
   // ✅ Countdown logic
