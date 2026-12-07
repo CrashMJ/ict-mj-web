@@ -10,10 +10,11 @@ interface TimeLeft {
 
 /** 2027 A/L exam — Monday, 2nd August 2027 */
 const DEFAULT_EXAM_TITLE = "2027 A/L Exam";
-const DEFAULT_EXAM_DATE = "2027-08-02 09:00:00";
+// ISO date avoids Invalid Date in Safari / some browsers
+const DEFAULT_EXAM_DATE = "2027-08-02T09:00:00";
 
 const CountdownTimer: React.FC = () => {
-  const { auth, currentUser } = useAuth();
+  const { auth } = useAuth();
   const [timeLeft, setTimeLeft] = useState<TimeLeft>({
     days: 0,
     hours: 0,
@@ -23,78 +24,68 @@ const CountdownTimer: React.FC = () => {
   const [targetDate, setTargetDate] = useState<number | null>(null);
   const [visible, setVisible] = useState(true);
   const [fadeOut, setFadeOut] = useState(false);
-  const [subject, setSubject] = useState("");
+  const [subject, setSubject] = useState(DEFAULT_EXAM_TITLE);
 
-  // ✅ Set target date for logged-in A/L students
+  // Show for any logged-in student (auth session present)
   useEffect(() => {
-    if (!auth || !currentUser) {
+    if (!auth?.token) {
       setVisible(false);
+      setTargetDate(null);
       return;
     }
 
-    // Show for A/L students (do not depend on enrollment/year API —
-    // prod still filters by calendar year until backend is deployed)
-    const classGrade = auth.class_grade || (currentUser as any).class_grade;
-    if (classGrade && classGrade !== "al") {
-      setVisible(false);
-      return;
-    }
-
-    const classString = DEFAULT_EXAM_TITLE;
     const dateValue = new Date(DEFAULT_EXAM_DATE).getTime();
+    if (Number.isNaN(dateValue)) {
+      setVisible(false);
+      return;
+    }
 
-    setTargetDate(dateValue);
-    setSubject(classString);
-
+    // Reset any previous hide/expire flags when mounting this exam date
     const expiredKey = `countdown_expired_${dateValue}`;
     const storedDate = localStorage.getItem("last_countdown_date");
-    if (storedDate !== String(dateValue)) {
+    if (storedDate && storedDate !== String(dateValue)) {
       localStorage.removeItem(`countdown_expired_${storedDate}`);
-      localStorage.setItem("last_countdown_date", String(dateValue));
-      localStorage.removeItem(expiredKey);
-      setVisible(true);
-      setFadeOut(false);
-    } else if (localStorage.getItem(expiredKey) === "true") {
-      setVisible(false);
-    } else {
-      setVisible(true);
     }
-  }, [auth, currentUser]);
+    localStorage.setItem("last_countdown_date", String(dateValue));
+    localStorage.removeItem(expiredKey);
 
+    setSubject(DEFAULT_EXAM_TITLE);
+    setTargetDate(dateValue);
+    setVisible(true);
+    setFadeOut(false);
+  }, [auth?.token]);
 
-  // ✅ Countdown logic
   useEffect(() => {
     if (!targetDate) return;
 
-    const timer = setInterval(() => {
-      const now = new Date().getTime();
-      const distance = targetDate - now;
+    const tick = () => {
+      const distance = targetDate - Date.now();
 
       if (distance <= 0) {
-        clearInterval(timer);
-        // Mark countdown as expired in localStorage
-        const expiredKey = `countdown_expired_${targetDate}`;
-        localStorage.setItem(expiredKey, 'true');
-        setFadeOut(true); // 👈 trigger fade-out animation
-        setTimeout(() => setVisible(false), 800); // hide after animation
-        return;
+        setTimeLeft({ days: 0, hours: 0, minutes: 0, seconds: 0 });
+        setFadeOut(true);
+        setTimeout(() => setVisible(false), 800);
+        return false;
       }
 
-      const days = Math.floor(distance / (1000 * 60 * 60 * 24));
-      const hours = Math.floor(
-        (distance % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60)
-      );
-      const minutes = Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60));
-      const seconds = Math.floor((distance % (1000 * 60)) / 1000);
+      setTimeLeft({
+        days: Math.floor(distance / (1000 * 60 * 60 * 24)),
+        hours: Math.floor((distance % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60)),
+        minutes: Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60)),
+        seconds: Math.floor((distance % (1000 * 60)) / 1000),
+      });
+      return true;
+    };
 
-      setTimeLeft({ days, hours, minutes, seconds });
+    tick();
+    const timer = setInterval(() => {
+      if (!tick()) clearInterval(timer);
     }, 1000);
 
     return () => clearInterval(timer);
   }, [targetDate]);
 
-  // Don't show countdown if user is not authenticated
-  if (!auth || !currentUser || !visible || !targetDate) return null;
+  if (!auth?.token || !visible || !targetDate) return null;
 
   const formatTime = (timestamp: number) => {
     const date = new Date(timestamp);
@@ -114,7 +105,6 @@ const CountdownTimer: React.FC = () => {
     });
   };
 
-  // 🎯 Circle progress for countdown values
   const getCircleProps = (value: number, max: number) => {
     const radius = 26;
     const circumference = 2 * Math.PI * radius;
@@ -138,13 +128,12 @@ const CountdownTimer: React.FC = () => {
       }}
     >
       <div style={styles.container}>
-        <button style={styles.closeButton} onClick={() => {
-          // if (targetDate) {
-          //   const expiredKey = `countdown_expired_${targetDate}`;
-          //   localStorage.setItem(expiredKey, 'true');
-          // }
-          setVisible(false);
-        }}>
+        <button
+          type="button"
+          style={styles.closeButton}
+          onClick={() => setVisible(false)}
+          aria-label="Close countdown"
+        >
           ×
         </button>
 
@@ -152,8 +141,7 @@ const CountdownTimer: React.FC = () => {
           <div style={styles.leftSection}>
             <h2 style={styles.title}>{subject}</h2>
             <p style={styles.dateText}>
-              {targetDate &&
-                `${formatDate(targetDate)} at ${formatTime(targetDate)}`}
+              {`${formatDate(targetDate)} at ${formatTime(targetDate)}`}
             </p>
           </div>
 
@@ -216,66 +204,68 @@ const CountdownTimer: React.FC = () => {
 const styles: Record<string, React.CSSProperties> = {
   wrapper: {
     position: "fixed",
-    bottom: "15px",
+    bottom: "20px",
     left: "50%",
     transform: "translateX(-50%)",
-    zIndex: 999,
-    maxWidth: "800px",
+    zIndex: 10050,
+    maxWidth: "900px",
+    width: "calc(100% - 24px)",
   },
   container: {
-    background: "rgba(250, 84, 28, 0.4)",
-    padding: "20px 30px",
+    background: "rgba(255, 245, 240, 0.95)",
+    padding: "16px 24px",
     borderRadius: "12px",
-    boxShadow: "0 4px 10px rgba(0,0,0,0.2)",
+    boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
     color: "#663838",
     position: "relative",
     fontFamily: "Poppins, sans-serif",
-    backdropFilter: "blur(8px)",
+    border: "1px solid rgba(232, 14, 39, 0.25)",
   },
   contentRow: {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    flexWrap: "wrap"
+    flexWrap: "wrap",
+    gap: "12px",
   },
   leftSection: {
     textAlign: "left",
   },
   title: {
     fontWeight: "bolder",
-    fontSize: "1.3rem",
+    fontSize: "1.25rem",
     marginBottom: "5px",
     color: "#663838",
-    textTransform: "capitalize",
   },
   dateText: {
     fontSize: "0.9rem",
     opacity: 0.9,
     fontWeight: "bold",
     color: "#e72a2a",
+    margin: 0,
   },
   timerBox: {
     display: "flex",
-    gap: "2px",
+    gap: "4px",
   },
   circleBox: {
     textAlign: "center",
   },
   timeLabel: {
-    fontSize: "0.9rem",
+    fontSize: "0.75rem",
     fontWeight: "bolder",
     color: "#e80e27",
     display: "block",
-    marginTop: "6px",
+    marginTop: "4px",
     textTransform: "uppercase",
   },
   closeButton: {
     position: "absolute",
-    top: "5px",
+    top: "4px",
     right: "10px",
     background: "transparent",
     border: "none",
-    color: "#fff",
+    color: "#663838",
     fontSize: "1.3rem",
     fontWeight: "bold",
     cursor: "pointer",
