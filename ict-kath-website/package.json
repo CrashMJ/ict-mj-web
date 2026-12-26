@@ -3,6 +3,9 @@
   "description": "Website of the ICT KATHURUSINGHA",
   "version": "1.0.2",
   "private": true,
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "lint": "next lint",
     "lint:es": "eslint --ext .js,.jsx .",
