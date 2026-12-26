@@ -12,7 +12,7 @@
     "ict-kath-website": {
       "root": "ict-kath-website",
       "framework": "nextjs",
-      "installCommand": "yarn install --frozen-lockfile"
+      "installCommand": "npm ci"
     }
   },
   "rewrites": [
